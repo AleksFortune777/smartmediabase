@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <optional>
+#include <vector>
 #include <nlohmann/json.hpp>
 
 struct Title {
@@ -26,4 +27,12 @@ struct Title {
         if (it != extra.end() && it->is_number()) return it->get<double>();
         return std::nullopt;
     }
+};
+
+struct FieldDef {
+    std::string name;                    // имя поля (например, "rating")
+    std::string type;                    // "int", "double", "string", "enum"
+    std::optional<double> min;           // для чисел: минимальное значение
+    std::optional<double> max;           // для чисел: максимальное значение
+    std::vector<std::string> options;    // для enum: список допустимых значений
 };

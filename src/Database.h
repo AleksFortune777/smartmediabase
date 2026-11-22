@@ -25,6 +25,14 @@ public:
     bool removeExtraField(int id, const std::string& key);
     std::vector<std::string> getAllExtraKeys();
 
+    // Реестр полей
+    void createField(const FieldDef& field);           // создать описание поля
+    bool deleteField(const std::string& name);         // удалить описание поля
+    FieldDef getFieldDef(const std::string& name);     // получить описание по имени
+    std::vector<FieldDef> getAllFields();              // получить все описания полей
+
 private:
     sqlite3* db_ = nullptr;
 };
+
+

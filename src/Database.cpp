@@ -18,6 +18,35 @@ static Title readTitleFromStmt(sqlite3_stmt* stmt) {
     return t;
 }
 
+// Чтение строки SELECT из таблицы fields
+static FieldDef readFieldFromStmt(sqlite3_stmt* stmt) {
+    FieldDef f;
+    const unsigned char* name = sqlite3_column_text(stmt, 0);
+    if (name) f.name = reinterpret_cast<const char*>(name);
+    
+    const unsigned char* type = sqlite3_column_text(stmt, 1);
+    if (type) f.type = reinterpret_cast<const char*>(type);
+    
+    if (sqlite3_column_type(stmt, 2) != SQLITE_NULL)
+        f.min = sqlite3_column_double(stmt, 2);
+    
+    if (sqlite3_column_type(stmt, 3) != SQLITE_NULL)
+        f.max = sqlite3_column_double(stmt, 3);
+    
+    const unsigned char* options = sqlite3_column_text(stmt, 4);
+    if (options) {
+        try {
+            auto json_opts = nlohmann::json::parse(reinterpret_cast<const char*>(options));
+            if (json_opts.is_array()) {
+                for (const auto& opt : json_opts) {
+                    if (opt.is_string()) f.options.push_back(opt.get<std::string>());
+                }
+            }
+        } catch (...) {}
+    }
+    return f;
+}
+
 Database::Database(const std::string& db_path) {
     if (sqlite3_open(db_path.c_str(), &db_) != SQLITE_OK) {
         std::string err = sqlite3_errmsg(db_);
@@ -36,6 +65,14 @@ void Database::initTables() {
             title     TEXT NOT NULL CHECK (length(title) > 0),
             parent_id INTEGER DEFAULT NULL REFERENCES titles(id) ON DELETE CASCADE,
             extra     TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(extra))
+        );
+        
+        CREATE TABLE IF NOT EXISTS fields (
+            name TEXT PRIMARY KEY,
+            type TEXT NOT NULL,
+            min REAL,
+            max REAL,
+            options TEXT
         );
     )";
     char* err = nullptr;
@@ -120,10 +157,51 @@ bool Database::deleteTitle(int id) {
 
 bool Database::setExtraField(int id, const std::string& key, const nlohmann::json& value) {
     if (key.empty()) throw std::runtime_error("Имя поля не может быть пустым");
+    
+    // Проверяем, есть ли поле в реестре
+    FieldDef field = getFieldDef(key);
+    if (field.name.empty())
+        throw std::runtime_error("Поле '" + key + "' не зарегистрировано. Сначала создайте его: create_field " + key);
+    
+    // Валидация типа и границ
+    if (field.type == "int") {
+        if (!value.is_number_integer())
+            throw std::runtime_error("Поле '" + key + "' должно быть целым числом");
+        int v = value.get<int>();
+        if (field.min && v < static_cast<int>(*field.min))
+            throw std::runtime_error("Значение должно быть >= " + std::to_string(static_cast<int>(*field.min)));
+        if (field.max && v > static_cast<int>(*field.max))
+            throw std::runtime_error("Значение должно быть <= " + std::to_string(static_cast<int>(*field.max)));
+    } else if (field.type == "double") {
+        if (!value.is_number())
+            throw std::runtime_error("Поле '" + key + "' должно быть числом");
+        double v = value.get<double>();
+        if (field.min && v < *field.min)
+            throw std::runtime_error("Значение должно быть >= " + std::to_string(*field.min));
+        if (field.max && v > *field.max)
+            throw std::runtime_error("Значение должно быть <= " + std::to_string(*field.max));
+    } else if (field.type == "string") {
+        if (!value.is_string())
+            throw std::runtime_error("Поле '" + key + "' должно быть строкой");
+    } else if (field.type == "enum") {
+        if (!value.is_string())
+            throw std::runtime_error("Поле '" + key + "' должно быть строкой");
+        std::string v = value.get<std::string>();
+        if (std::find(field.options.begin(), field.options.end(), v) == field.options.end()) {
+            std::string opts;
+            for (size_t i = 0; i < field.options.size(); ++i) {
+                if (i > 0) opts += ", ";
+                opts += "'" + field.options[i] + "'";
+            }
+            throw std::runtime_error("Значение должно быть одним из: " + opts);
+        }
+    }
+    
     Title t = getTitleById(id);
     t.extra[key] = value;
     return updateTitle(t);
 }
+
 
 bool Database::removeExtraField(int id, const std::string& key) {
     Title t = getTitleById(id);
@@ -142,4 +220,78 @@ std::vector<std::string> Database::getAllExtraKeys() {
     }
     sqlite3_finalize(stmt);
     return keys;
+}
+
+// Реестр полей
+void Database::createField(const FieldDef& field) {
+    if (field.name.empty()) throw std::runtime_error("Имя поля не может быть пустым");
+    if (field.type.empty()) throw std::runtime_error("Тип поля не может быть пустым");
+    
+    const char* sql = "INSERT OR REPLACE INTO fields (name, type, min, max, options) VALUES (?, ?, ?, ?, ?);";
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK)
+        throw std::runtime_error("INSERT prepare failed");
+    
+    sqlite3_bind_text(stmt, 1, field.name.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, field.type.c_str(), -1, SQLITE_TRANSIENT);
+    
+    if (field.min) sqlite3_bind_double(stmt, 3, *field.min);
+    else sqlite3_bind_null(stmt, 3);
+    
+    if (field.max) sqlite3_bind_double(stmt, 4, *field.max);
+    else sqlite3_bind_null(stmt, 4);
+    
+    if (!field.options.empty()) {
+        nlohmann::json opts = field.options;
+        std::string opts_str = opts.dump();
+        sqlite3_bind_text(stmt, 5, opts_str.c_str(), -1, SQLITE_TRANSIENT);
+    } else {
+        sqlite3_bind_null(stmt, 5);
+    }
+    
+    int rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE)
+        throw std::runtime_error("Failed to create field");
+}
+
+bool Database::deleteField(const std::string& name) {
+    const char* sql = "DELETE FROM fields WHERE name = ?;";
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_TRANSIENT); // ИСПРАВЛЕНО
+    int rc = sqlite3_step(stmt);
+    int changed = sqlite3_changes(db_);
+    sqlite3_finalize(stmt);
+    return rc == SQLITE_DONE && changed > 0;
+}
+
+FieldDef Database::getFieldDef(const std::string& name) {
+    const char* sql = "SELECT name, type, min, max, options FROM fields WHERE name = ?;";
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK)
+        throw std::runtime_error("SELECT prepare failed");
+    
+    sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_TRANSIENT);
+    
+    FieldDef result;
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+        result = readFieldFromStmt(stmt);
+    }
+    sqlite3_finalize(stmt);
+    return result;
+}
+
+std::vector<FieldDef> Database::getAllFields() {
+    const char* sql = "SELECT name, type, min, max, options FROM fields ORDER BY name;";
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK)
+        throw std::runtime_error("SELECT prepare failed");
+    
+    std::vector<FieldDef> result;
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        result.push_back(readFieldFromStmt(stmt));
+    }
+    sqlite3_finalize(stmt);
+    return result;
 }
