@@ -1,0 +1,13 @@
+build/
+*.exe
+*.o
+*.obj
+*.db
+*.sqlite
+*.sqlite3
+*.xlsx
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
