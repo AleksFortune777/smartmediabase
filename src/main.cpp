@@ -4,10 +4,17 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace fs = std::filesystem;
 
 int main(int argc, char* argv[]) {
+    #ifdef _WIN32
+        SetConsoleOutputCP(CP_UTF8);
+        SetConsoleCP(CP_UTF8);
+    #endif
     try {
         // 1. Определяем папку для баз данных: на уровень выше от exe
         //    exe лежит в build/, базы храним в Smartmediabase/
