@@ -1,5 +1,5 @@
-#include "Database.h"
-#include "ftxui_commands.h"
+#include "core/Database.h"
+#include "ui/ui_router.h"
 #include <iostream>
 #include <filesystem>
 #include <string>

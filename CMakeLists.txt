@@ -9,13 +9,17 @@ find_package(nlohmann_json REQUIRED)
 find_package(SQLite3 REQUIRED)
 find_package(ftxui REQUIRED)
 
+# Собираем исполняемый файл (указываем новые пути)
 add_executable(smartmediabase 
     src/main.cpp 
-    src/Database.cpp
-    src/statistics.cpp
-    src/cli_commands.cpp 
-    src/ftxui_commands.cpp
+    src/core/Database.cpp
+    src/core/statistics.cpp
+    src/cli/cli_commands.cpp 
+    src/ui/ui_router.cpp
 )
+
+#Указываем, что папка src является корневой для заголовочных файлов
+target_include_directories(smartmediabase PRIVATE src)
 
 # Подключаем все библиотеки к проекту
 target_link_libraries(smartmediabase PRIVATE 
@@ -25,5 +29,3 @@ target_link_libraries(smartmediabase PRIVATE
     ftxui::dom
     ftxui::component
 )
-
-target_link_options(smartmediabase PRIVATE -static)

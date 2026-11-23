@@ -1,5 +1,5 @@
-#include "cli_commands.h"
-#include "statistics.h"
+#include "cli/cli_commands.h"
+#include "core/statistics.h"
 #include <sstream>
 #include <iomanip>
 #include <string>

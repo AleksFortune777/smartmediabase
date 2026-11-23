@@ -1,5 +1,6 @@
-#include "ftxui_commands.h"
-#include "cli_commands.h"
+#include "ui/ui_router.h"
+#include "cli/cli_commands.h"
+#include "core/Database.h"
 #include <ftxui/dom/elements.hpp>
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/screen_interactive.hpp>
