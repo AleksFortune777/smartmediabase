@@ -59,17 +59,19 @@ std::string execute_cli_command(Database& db, const std::string& command_line) {
     iss >> cmd;
 
     try {
-        if (cmd == "help") {
+                if (cmd == "help") {
             return
                 "Команды:\n"
                 "  add <Название> [field=value ...]  - создать запись\n"
-                "  set <id> <поле> <значение>        - изменить поле (title, parent, или из реестра)\n"
+                "  set <id> <поле> <значение>        - изменить поле\n"
+                "  reset <id> <поле>                 - сбросить значение поля\n"
                 "  get_id <название>                 - найти id по названию\n"
                 "  info <id>                         - полная информация о записи\n"
                 "  delete <id>                       - удалить запись (с потомками)\n"
-                "  new <ключ> <тип> [min] [max]      - создать поле (int/double/string)\n"
+                "  new <ключ> <тип> [min] [max]      - создать поле\n"
                 "  new <ключ> enum <v1> <v2> ...     - создать поле-перечисление\n"
-                "  delete_field <ключ>               - удалить поле из реестра и всех записей\n"
+                "  delete_field <ключ>               - удалить поле из реестра\n"
+                "  basic-field-set                   - добавить стандартный набор полей (rating, status, year, note)\n"
                 "  show                              - список записей (деревом)\n"
                 "  fields                            - список зарегистрированных полей\n"
                 "  help                              - эта справка";
@@ -210,6 +212,41 @@ std::string execute_cli_command(Database& db, const std::string& command_line) {
                 }
             }
             return "Поле '" + key + "' удалено из реестра и из " + std::to_string(removed) + " записей.";
+        }
+
+        if (cmd == "reset") {
+            int id; std::string field;
+            if (!(iss >> id >> field)) return "Использование: reset <id> <поле>";
+            
+            try {
+                Title t = db.getTitleById(id);
+                if (!t.extra.contains(field)) return "Поле '" + field + "' у записи " + std::to_string(id) + " и так пустое.";
+                
+                db.removeExtraField(id, field);
+                return "Поле '" + field + "' успешно сброшено (удалено) у записи [" + std::to_string(id) + "].";
+            } catch (const std::exception& e) {
+                return std::string("Ошибка: ") + e.what();
+            }
+        }
+
+        if (cmd == "basic-field-set") {
+            try {
+                FieldDef rating{ "rating", "int", 1.0, 10.0, {} };
+                db.createField(rating);
+
+                FieldDef status{ "status", "enum", std::nullopt, std::nullopt, {"Смотрю", "Просмотрено", "Брошено", "В планах", "Новый сезон"} };
+                db.createField(status);
+
+                FieldDef year{ "year", "int", std::nullopt, std::nullopt, {} };
+                db.createField(year);
+
+                FieldDef note{ "note", "string", std::nullopt, std::nullopt, {} };
+                db.createField(note);
+
+                return "Заводские поля (rating, status, year, note) успешно добавлены в реестр.";
+            } catch (const std::exception& e) {
+                return std::string("Ошибка при создании полей: ") + e.what();
+            }
         }
 
         if (cmd == "show") {
