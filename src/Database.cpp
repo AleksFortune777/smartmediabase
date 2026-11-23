@@ -128,6 +128,27 @@ Title Database::getTitleById(int id) {
 
 bool Database::updateTitle(const Title& t) {
     if (t.title.empty()) throw std::runtime_error("Название не может быть пустым");
+    
+    // --- ПРОВЕРКА НА ЦИКЛЫ ---
+    if (t.parent_id) {
+        if (*t.parent_id == t.id) {
+            throw std::runtime_error("Запись не может быть родителем самой себе");
+        }
+        
+        // Идем вверх по дереву от нового родителя
+        int current_parent = *t.parent_id;
+        while (true) {
+            if (current_parent == t.id) {
+                throw std::runtime_error("Циклическое наследование запрещено");
+            }
+            // Получаем запись родителя (если её нет, выбросится ошибка "не найдена")
+            Title p = getTitleById(current_parent); 
+            if (!p.parent_id) break; // Дошли до корня, цикла нет
+            current_parent = *p.parent_id;
+        }
+    }
+    // -------------------------
+
     const char* sql = "UPDATE titles SET title=?, parent_id=?, extra=? WHERE id=?;";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;

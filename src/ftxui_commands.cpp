@@ -333,10 +333,14 @@ void run_tui(Database& db) {
                     }
                 }
             }
-            db.updateTitle(active_title);
-            refresh_card();
-            rebuild_tree();
-            screen_index = 6;
+            try {
+                db.updateTitle(active_title);
+                refresh_card();
+                rebuild_tree();
+                screen_index = 6;
+            } catch (const std::exception& e) {
+                form_error = e.what(); // Показываем ошибку красным текстом в форме
+            }
         }, ButtonOption::Ascii());
 
         auto cancel_btn = Button(" Отмена ", [&] { screen_index = 6; }, ButtonOption::Ascii());
