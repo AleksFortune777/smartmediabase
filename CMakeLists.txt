@@ -12,6 +12,7 @@ find_package(ftxui REQUIRED)
 add_executable(smartmediabase 
     src/main.cpp 
     src/Database.cpp
+    src/statistics.cpp
     src/cli_commands.cpp 
     src/ftxui_commands.cpp
 )
@@ -25,5 +26,4 @@ target_link_libraries(smartmediabase PRIVATE
     ftxui::component
 )
 
-# Добавьте эту строку в конец вашего CMakeLists.txt
 target_link_options(smartmediabase PRIVATE -static)
