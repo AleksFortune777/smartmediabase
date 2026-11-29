@@ -10,16 +10,21 @@ find_package(SQLite3 REQUIRED)
 find_package(ftxui REQUIRED)
 
 # Собираем исполняемый файл (указываем новые пути)
-add_executable(smartmediabase 
-    src/main.cpp 
-    src/core/Database.cpp
-    src/core/statistics.cpp
-    src/cli/cli_commands.cpp 
-    src/ui/ui_router.cpp
-)
-
-#Указываем, что папка src является корневой для заголовочных файлов
-target_include_directories(smartmediabase PRIVATE src)
+   add_executable(smartmediabase
+       src/main.cpp
+       src/core/Database.cpp
+       src/core/statistics.cpp
+       src/cli/cli_commands.cpp
+       src/ui/ui_state.cpp
+       src/ui/ui_router.cpp
+       src/ui/ui_main_menu.cpp
+       src/ui/ui_database.cpp
+       src/ui/ui_stats.cpp
+       src/ui/ui_help.cpp
+       src/ui/ui_terminal.cpp
+       src/ui/ui_card.cpp
+       src/ui/ui_forms.cpp
+   )
 
 # Подключаем все библиотеки к проекту
 target_link_libraries(smartmediabase PRIVATE 
@@ -29,3 +34,6 @@ target_link_libraries(smartmediabase PRIVATE
     ftxui::dom
     ftxui::component
 )
+
+#Указываем, что папка src является корневой для заголовочных файлов
+target_include_directories(smartmediabase PRIVATE src)

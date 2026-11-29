@@ -406,72 +406,7 @@ std::string execute_cli_command(Database& db, const std::string& command_line) {
         }
 
         // --- СПИСОК ЗАПИСЕЙ (TREE) ---
-        if (cmd == "show") {
-            auto all_titles = db.getAllTitles();
-            bool has_condition_filter = false;
-
-            // 1. Фильтр по иерархии
-            HierarchyFilter h_filter = HierarchyFilter::AllowAny;
-            std::streampos pos = iss.tellg();
-            std::string keyword;
-            if (iss >> keyword) {
-                if (keyword == "root_only") h_filter = HierarchyFilter::RootOnly;
-                else if (keyword == "leaf_only") h_filter = HierarchyFilter::LeafOnly;
-                else if (keyword == "allow_any") h_filter = HierarchyFilter::AllowAny;
-                else iss.seekg(pos);
-            }
-            
-            std::vector<Title> filtered = StatisticsEngine::filter_hierarchy(all_titles, h_filter);
-
-            // 2. Фильтр по условиям (if)
-            pos = iss.tellg();
-            if (iss >> keyword) {
-                if (keyword == "if") {
-                    has_condition_filter = true;
-                    auto groups = parse_conditions(iss);
-                    filtered = StatisticsEngine::filter(filtered, groups);
-                }
-            }
-
-            if (filtered.empty()) return "Записей по заданным условиям не найдено.";
-
-            // 3. Сбор ID для отрисовки (с сохранением родителей, если был фильтр по if)
-            std::set<int> ids_to_show;
-            for (const auto& t : filtered) {
-                ids_to_show.insert(t.id);
-                if (has_condition_filter) {
-                    int p = t.parent_id ? *t.parent_id : -1;
-                    while (p != -1) {
-                        ids_to_show.insert(p);
-                        auto it = std::find_if(all_titles.begin(), all_titles.end(), [p](const Title& x){ return x.id == p; });
-                        if (it != all_titles.end() && it->parent_id) p = *it->parent_id;
-                        else p = -1;
-                    }
-                }
-            }
-
-            // 4. Построение дерева
-            std::map<int, std::vector<const Title*>> children;
-            std::vector<const Title*> roots;
-            for (const auto& t : all_titles) {
-                if (ids_to_show.count(t.id)) {
-                    if (t.parent_id && ids_to_show.count(*t.parent_id)) children[*t.parent_id].push_back(&t);
-                    else roots.push_back(&t);
-                }
-            }
-
-            std::string res = "Список записей:\n";
-            std::function<void(const Title*, int)> walk = [&](const Title* t, int depth) {
-                res += std::string(depth * 2, ' ') + "[" + std::to_string(t->id) + "] " + t->title;
-                if (auto y = t->getInt("year"))   res += " (" + std::to_string(*y) + ")";
-                if (auto r = t->getInt("rating")) res += " ★" + std::to_string(*r);
-                res += "\n";
-                for (const auto* c : children[t->id]) walk(c, depth + 1);
-            };
-            for (const auto* r : roots) walk(r, 0);
-            return res;
-        }
-
+        
         if (cmd == "show") {
             auto all_titles = db.getAllTitles();
             bool has_condition_filter = false;

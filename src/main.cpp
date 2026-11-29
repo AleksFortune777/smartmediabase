@@ -1,57 +1,92 @@
 #include "core/Database.h"
 #include "ui/ui_router.h"
-#include <iostream>
+
 #include <filesystem>
+#include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
-#include <limits>
+
 #ifdef _WIN32
 #include <windows.h>
 #endif
 
 namespace fs = std::filesystem;
 
-// Безопасный ввод целого числа
+namespace {
+
+// Безопасный ввод целого числа в диапазоне [min_val, max_val]
 int safeInputInt(const std::string& prompt, int min_val, int max_val) {
-    int value;
+    int value = 0;
     while (true) {
         std::cout << prompt;
         if (std::cin >> value && value >= min_val && value <= max_val) {
-            // Очищаем буфер после успешного ввода (например, если ввели "2a")
             std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
             return value;
         }
         std::cout << "Ошибка! Введите число от " << min_val << " до " << max_val << "." << std::endl;
-        std::cin.clear(); // Сбрасываем флаг ошибки
-        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n'); // Очищаем буфер
+        std::cin.clear();
+        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
     }
 }
 
+// Формирует имя файла БД с расширением .db
+std::string normalizeDbFilename(std::string name) {
+    // Убираем ведущие и замыкающие пробелы
+    const auto first = name.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return "";
+    }
+    const auto last = name.find_last_not_of(" \t\r\n");
+    name = name.substr(first, last - first + 1);
+
+    // Если имя уже заканчивается на ".db" (без учёта регистра), оставляем как есть
+    if (name.size() >= 3) {
+        std::string tail = name.substr(name.size() - 3);
+        for (char& ch : tail) {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (tail == ".db") {
+            return name;
+        }
+    }
+    return name + ".db";
+}
+
+} // namespace
+
 int main(int argc, char* argv[]) {
-    #ifdef _WIN32
-        SetConsoleOutputCP(CP_UTF8);
-        SetConsoleCP(CP_UTF8);
-    #endif
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+#endif
+
     try {
-        // 1. Определяем папку для баз данных: на уровень выше от exe
-        fs::path exe_dir = fs::absolute(argv[0]).parent_path();
-        fs::path db_dir = exe_dir.parent_path(); 
-        
+        // 1. Определяем папку для баз данных: на уровень выше от исполняемого файла
+        fs::path exe_path = (argc > 0 && argv[0] != nullptr)
+            ? fs::weakly_canonical(fs::absolute(argv[0]))
+            : fs::current_path();
+        fs::path exe_dir = exe_path.parent_path();
+        fs::path db_dir = exe_dir.has_parent_path() ? exe_dir.parent_path() : exe_dir;
+
+        // Создаем директорию, если её вдруг нет
+        fs::create_directories(db_dir);
+
         // 2. Сканируем папку на наличие .db файлов
         std::vector<std::string> db_files;
         if (fs::exists(db_dir) && fs::is_directory(db_dir)) {
             for (const auto& entry : fs::directory_iterator(db_dir)) {
-                if (entry.path().extension() == ".db") {
+                if (entry.is_regular_file() && entry.path().extension() == ".db") {
                     db_files.push_back(entry.path().filename().string());
                 }
             }
         }
-        
-        // 3. Показываем меню выбора
-        std::cout << "=== Smartmediabase ===" << std::endl;
+
+        // 3. Показываем меню выбора базы
+        std::cout << "=== SmartMediaBase ===" << std::endl;
         std::cout << "Папка баз данных: " << db_dir.string() << std::endl;
         std::cout << "Выберите базу данных:" << std::endl;
-        
+
         if (db_files.empty()) {
             std::cout << "  (нет существующих баз)" << std::endl;
         } else {
@@ -59,51 +94,45 @@ int main(int argc, char* argv[]) {
                 std::cout << "  " << (i + 1) << ". " << db_files[i] << std::endl;
             }
         }
-        
-        int new_db_option = static_cast<int>(db_files.size()) + 1;
+
+        const int new_db_option = static_cast<int>(db_files.size()) + 1;
         std::cout << "  " << new_db_option << ". Создать новую..." << std::endl;
         std::cout << "  0. Выход" << std::endl;
-        
-        // 4. Получаем выбор пользователя (безопасно)
-        int choice = safeInputInt("> ", 0, new_db_option);
-        
+
+        // 4. Получаем выбор пользователя
+        const int choice = safeInputInt("> ", 0, new_db_option);
         if (choice == 0) {
             std::cout << "До свидания!" << std::endl;
             return 0;
         }
-        
+
         std::string db_filename;
         if (choice >= 1 && choice <= static_cast<int>(db_files.size())) {
-            db_filename = db_files[choice - 1];
+            db_filename = db_files[static_cast<size_t>(choice - 1)];
         } else if (choice == new_db_option) {
             std::cout << "Имя новой базы (без расширения): ";
-            std::getline(std::cin, db_filename); // Используем getline на случай пробелов
-            
-            // Если пользователь просто нажал Enter
+            std::string raw_name;
+            std::getline(std::cin, raw_name);
+
+            db_filename = normalizeDbFilename(raw_name);
             if (db_filename.empty()) {
                 std::cout << "Имя не введено, отмена." << std::endl;
                 return 0;
             }
-            
-            if (db_filename.find(".db") == std::string::npos) {
-                db_filename += ".db";
-            }
         }
-        
-        // 5. Формируем полный путь к базе
-        fs::path db_path = db_dir / db_filename;
+
+        // 5. Открываем базу, инициализируем таблицы и запускаем TUI
+        const fs::path db_path = db_dir / db_filename;
         std::cout << "Открываю базу: " << db_path.string() << std::endl;
-        
-        // 6. Открываем базу и запускаем TUI
+
         Database db(db_path.string());
         db.initTables();
-        run_tui(db);
-        
+
+        return run_ui(db);
     } catch (const std::exception& e) {
         std::cerr << "Критическая ошибка: " << e.what() << std::endl;
         std::cout << "Нажмите Enter для выхода...";
-        std::cin.get(); 
+        std::cin.get();
         return 1;
     }
-    return 0;
 }
