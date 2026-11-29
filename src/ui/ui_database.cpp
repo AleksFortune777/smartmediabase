@@ -30,13 +30,11 @@ struct FlatTreeItem {
 
 struct DatabaseScreenState {
     std::string search_query;
-    std::string last_query;
     std::set<int> collapsed_ids;
     std::vector<Title> titles_cache;
     std::vector<FlatTreeItem> visible_items;
     std::vector<std::string> menu_labels;
     int selected_index = 0;
-    size_t known_stack_depth = 0;
 };
 
 std::string toLowerAscii(std::string s) {
@@ -82,7 +80,6 @@ void rebuildTree(AppContext& ctx, const std::shared_ptr<DatabaseScreenState>& st
     st->titles_cache.clear();
     st->visible_items.clear();
     st->menu_labels.clear();
-    st->last_query = st->search_query;
 
     try {
         st->titles_cache = ctx.db().getAllTitles();
@@ -252,7 +249,6 @@ void toggleCollapseSelected(AppContext& ctx, const std::shared_ptr<DatabaseScree
 
 Component CreateDatabaseScreen(AppContext& ctx) {
     auto state = std::make_shared<DatabaseScreenState>();
-    state->known_stack_depth = ctx.depth();
     rebuildTree(ctx, state);
 
     InputOption search_opt;
@@ -277,10 +273,6 @@ Component CreateDatabaseScreen(AppContext& ctx) {
     });
 
     auto wrapped = CatchEvent(container, [&ctx, state, search_input, tree_menu](Event event) {
-        if (state->search_query != state->last_query) {
-            rebuildTree(ctx, state);
-        }
-
         if (!search_input->Focused()) {
             if (event == Event::Character('n') || event == Event::Character('N')) {
                 openCreateForm(ctx, 0);
@@ -320,11 +312,7 @@ Component CreateDatabaseScreen(AppContext& ctx) {
     });
 
     return Renderer(wrapped, [&ctx, state, search_input, tree_menu, create_btn] {
-        const size_t current_depth = ctx.depth();
-        if (current_depth != state->known_stack_depth) {
-            state->known_stack_depth = current_depth;
-            rebuildTree(ctx, state);
-        } else if (state->search_query != state->last_query) {
+        if (!search_input->Focused()) {
             rebuildTree(ctx, state);
         }
 
