@@ -36,6 +36,7 @@ struct DatabaseScreenState {
     std::vector<FlatTreeItem> visible_items;
     std::vector<std::string> menu_labels;
     int selected_index = 0;
+    size_t known_stack_depth = 0;
 };
 
 std::string toLowerAscii(std::string s) {
@@ -195,13 +196,28 @@ void rebuildTree(AppContext& ctx, const std::shared_ptr<DatabaseScreenState>& st
     }
 }
 
-void openSelectedCard(AppContext& ctx, const std::shared_ptr<DatabaseScreenState>& st) {
+int getSelectedId(const std::shared_ptr<DatabaseScreenState>& st) {
     if (st->visible_items.empty() || st->selected_index < 0 ||
         st->selected_index >= static_cast<int>(st->visible_items.size())) {
+        return 0;
+    }
+    return st->visible_items[static_cast<size_t>(st->selected_index)].id;
+}
+
+void openSelectedCard(AppContext& ctx, const std::shared_ptr<DatabaseScreenState>& st) {
+    const int target_id = getSelectedId(st);
+    if (target_id == 0) {
         return;
     }
-    const int target_id = st->visible_items[static_cast<size_t>(st->selected_index)].id;
     ctx.push(ScreenEntry{ScreenId::Card, nullptr, {}, target_id});
+}
+
+void openCreateForm(AppContext& ctx, int preset_parent_id) {
+    FormConfig cfg;
+    cfg.is_edit = false;
+    cfg.target_id = 0;
+    cfg.preset_parent_id = preset_parent_id;
+    ctx.push(ScreenEntry{ScreenId::Form, nullptr, cfg, 0});
 }
 
 void toggleCollapseSelected(AppContext& ctx, const std::shared_ptr<DatabaseScreenState>& st, int force_state) {
@@ -236,6 +252,7 @@ void toggleCollapseSelected(AppContext& ctx, const std::shared_ptr<DatabaseScree
 
 Component CreateDatabaseScreen(AppContext& ctx) {
     auto state = std::make_shared<DatabaseScreenState>();
+    state->known_stack_depth = ctx.depth();
     rebuildTree(ctx, state);
 
     InputOption search_opt;
@@ -249,7 +266,12 @@ Component CreateDatabaseScreen(AppContext& ctx) {
     auto search_input = Input(&state->search_query, "Поиск...", search_opt);
     auto tree_menu = Menu(&state->menu_labels, &state->selected_index);
 
+    auto create_btn = Button(" + Создать запись [N] ", [&ctx] {
+        openCreateForm(ctx, 0);
+    });
+
     auto container = Container::Vertical({
+        create_btn,
         search_input,
         tree_menu,
     });
@@ -257,6 +279,17 @@ Component CreateDatabaseScreen(AppContext& ctx) {
     auto wrapped = CatchEvent(container, [&ctx, state, search_input, tree_menu](Event event) {
         if (state->search_query != state->last_query) {
             rebuildTree(ctx, state);
+        }
+
+        if (!search_input->Focused()) {
+            if (event == Event::Character('n') || event == Event::Character('N')) {
+                openCreateForm(ctx, 0);
+                return true;
+            }
+            if (event == Event::Character('/')) {
+                search_input->TakeFocus();
+                return true;
+            }
         }
 
         if (tree_menu->Focused() && !state->visible_items.empty()) {
@@ -276,10 +309,6 @@ Component CreateDatabaseScreen(AppContext& ctx) {
                 toggleCollapseSelected(ctx, state, 0);
                 return true;
             }
-            if (event == Event::Character('/')) {
-                search_input->TakeFocus();
-                return true;
-            }
         } else if (search_input->Focused()) {
             if (event == Event::ArrowDown && !state->visible_items.empty()) {
                 tree_menu->TakeFocus();
@@ -290,10 +319,18 @@ Component CreateDatabaseScreen(AppContext& ctx) {
         return false;
     });
 
-    return Renderer(wrapped, [&ctx, state, search_input, tree_menu] {
-        if (state->search_query != state->last_query) {
+    return Renderer(wrapped, [&ctx, state, search_input, tree_menu, create_btn] {
+        const size_t current_depth = ctx.depth();
+        if (current_depth != state->known_stack_depth) {
+            state->known_stack_depth = current_depth;
+            rebuildTree(ctx, state);
+        } else if (state->search_query != state->last_query) {
             rebuildTree(ctx, state);
         }
+
+        Element create_bar = hbox({
+            create_btn->Render() | flex,
+        }) | size(HEIGHT, EQUAL, 3);
 
         Element search_box = hbox({
             text(" Поиск: ") | bold | color(Color::Cyan),
@@ -303,7 +340,7 @@ Component CreateDatabaseScreen(AppContext& ctx) {
         Element list_content;
         if (state->visible_items.empty()) {
             std::string empty_msg = state->titles_cache.empty()
-                ? "В базе пока нет записей."
+                ? "В базе пока нет записей. Нажмите [N], чтобы создать первую."
                 : "Ничего не найдено по запросу '" + state->search_query + "'.";
             list_content = vbox({
                 filler(),
@@ -321,10 +358,11 @@ Component CreateDatabaseScreen(AppContext& ctx) {
         }) | border | flex;
 
         Element hints = text(
-            " [/] поиск | [↑/↓] выбор | [←/→] или [Space] свернуть/развернуть | [Enter] карточка | [Esc] назад "
+            " [N] создать | [/] поиск | [←/→/Space] свернуть | [Enter] карточка | [Esc] назад "
         ) | dim;
 
         return vbox({
+            create_bar,
             search_box,
             list_box,
             hints,
