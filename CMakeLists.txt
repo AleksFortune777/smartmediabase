@@ -41,3 +41,7 @@ target_include_directories(smartmediabase PRIVATE src)
 if(MINGW)
     target_link_options(smartmediabase PRIVATE -static-libgcc -static-libstdc++)
 endif()
+
+if(WIN32)
+    target_sources(smartmediabase PRIVATE resources/app.rc)
+endif()
