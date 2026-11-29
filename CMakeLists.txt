@@ -37,3 +37,7 @@ target_link_libraries(smartmediabase PRIVATE
 
 #Указываем, что папка src является корневой для заголовочных файлов
 target_include_directories(smartmediabase PRIVATE src)
+
+if(MINGW)
+    target_link_options(smartmediabase PRIVATE -static-libgcc -static-libstdc++)
+endif()
