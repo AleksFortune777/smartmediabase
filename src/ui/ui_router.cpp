@@ -13,6 +13,8 @@
 #include <ftxui/component/screen_interactive.hpp>
 #include <ftxui/dom/elements.hpp>
 
+#include <iostream>
+
 using namespace ftxui;
 
 namespace {
@@ -33,67 +35,81 @@ Component buildScreen(AppContext& ctx, ScreenEntry& entry) {
 } // namespace
 
 int run_ui(Database& db) {
-    auto screen = ScreenInteractive::Fullscreen();
     AppContext ctx(db);
     ctx.setScreenBuilder(buildScreen);
 
-    ctx.push(ScreenEntry{ScreenId::MainMenu, nullptr, {}, 0});
-    ctx.applyPending();
+    auto host = Container::Vertical({});
+    Component attached_component = nullptr;
 
-    auto root = Renderer([&] {
+    auto sync_host = [&] {
         ctx.applyPending();
+        Component current = ctx.hasScreen() ? ctx.top().component : nullptr;
+        if (current != attached_component) {
+            host->DetachAllChildren();
+            if (current) {
+                host->Add(current);
+            }
+            attached_component = current;
+        }
+    };
+
+    ctx.push(ScreenEntry{ScreenId::MainMenu, nullptr, {}, 0});
+    sync_host();
+
+    auto screen = ScreenInteractive::Fullscreen();
+
+    auto layout = Renderer(host, [&] {
+        sync_host();
         if (ctx.quitRequested() || !ctx.hasScreen()) {
             screen.Exit();
             return text("Выход...");
         }
 
-        auto& top = ctx.top();
-        Element body = top.component ? top.component->Render() : text("Пустой экран");
-
         Element header = hbox({
-            text(" SmartMediaBase ") | bold,
-            separator(),
-            text(" Стек: " + std::to_string(ctx.depth()) + " ") | dim,
+            filler(),
+            text(" Smartmediabase ") | bold | color(Color::Cyan),
+            filler(),
         }) | border;
 
+        Element body = host->Render() | flex;
+
         Element status_el = ctx.statusMessage().empty()
-            ? text(" Esc: назад | Enter: выбрать ") | dim
+            ? text(" Стрелки: выбор | Enter: открыть | Esc: назад/выход ") | dim
             : text(" " + ctx.statusMessage() + " ") |
               (ctx.isStatusError() ? color(Color::Red) : color(Color::Green));
 
-        Element footer = hbox({
-            status_el | flex,
-        }) | border;
+        Element footer = hbox({status_el | flex}) | border;
 
-        return vbox({
-            header,
-            body | flex,
-            footer,
-        });
+        return vbox({header, body, footer});
     });
 
-    auto with_events = CatchEvent(root, [&](Event event) {
+    auto root = CatchEvent(layout, [&](Event event) {
         if (event == Event::Escape) {
             if (ctx.depth() > 1) {
                 ctx.pop();
-                screen.PostEvent(Event::Custom);
+                sync_host();
                 return true;
             }
             ctx.requestQuit();
             screen.Exit();
             return true;
         }
-        if (ctx.hasScreen() && ctx.top().component) {
-            bool handled = ctx.top().component->OnEvent(event);
-            ctx.applyPending();
-            if (ctx.quitRequested() || !ctx.hasScreen()) {
-                screen.Exit();
-            }
-            return handled;
+
+        bool handled = layout->OnEvent(event);
+        sync_host();
+        if (ctx.quitRequested() || !ctx.hasScreen()) {
+            screen.Exit();
         }
-        return false;
+        return handled;
     });
 
-    screen.Loop(with_events);
+    try {
+        screen.Loop(root);
+    } catch (const std::exception& e) {
+        screen.Exit();
+        std::cerr << "\nОшибка TUI: " << e.what() << std::endl;
+        return 1;
+    }
+
     return 0;
 }
