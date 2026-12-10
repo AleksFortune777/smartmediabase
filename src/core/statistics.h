@@ -45,7 +45,7 @@ public:
                                      const std::vector<std::vector<Condition>>& condition_groups);
 
     // 3. Подсчет (Count)
-    static int count(const std::vector<Title>& titles);
+    static int count(const std::vector<Title>& titles, const std::string& field_name = "*");
 
     // 4. Сортировка
     static void sort(std::vector<Title>& titles, 

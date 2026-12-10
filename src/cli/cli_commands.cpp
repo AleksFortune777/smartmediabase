@@ -361,7 +361,7 @@ std::string execute_cli_command(Database& db, const std::string& command_line) {
 
             // 3. Выполнение команды
                         // 3. Выполнение команды
-            if (cmd == "count") return "Количество записей: " + std::to_string(StatisticsEngine::count(filtered));
+            if (cmd == "count") return "Количество записей: " + std::to_string(StatisticsEngine::count(filtered, field));
             
             if (cmd == "sum") { 
                 auto res = StatisticsEngine::sum(filtered, field); 

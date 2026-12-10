@@ -112,8 +112,18 @@ std::vector<Title> StatisticsEngine::filter_hierarchy(const std::vector<Title>& 
     return result;
 }
 
-int StatisticsEngine::count(const std::vector<Title>& titles) {
-    return static_cast<int>(titles.size());
+int StatisticsEngine::count(const std::vector<Title>& titles, const std::string& field_name) {
+    if (field_name == "*" || field_name == "title" || field_name == "id") {
+        return static_cast<int>(titles.size());
+    }
+
+    int filled = 0;
+    for (const auto& t : titles) {
+        if (getFieldValue(t, field_name).has_value()) {
+            ++filled;
+        }
+    }
+    return filled;
 }
 
 void StatisticsEngine::sort(std::vector<Title>& titles, const std::string& field_name, SortOrder order) {

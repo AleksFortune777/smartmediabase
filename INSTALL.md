@@ -64,7 +64,7 @@ cmake --build build -j
 
 * **Windows:**
   ```bash
-  .\build\smartmediabase.exe
+  ./build/smartmediabase.exe
   ```
 * **Linux:**
   ```bash
