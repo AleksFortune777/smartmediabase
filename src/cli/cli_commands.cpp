@@ -23,20 +23,23 @@ static std::string trim(const std::string& s) {
     return s.substr(a, b - a + 1);
 }
 
-// Парсинг значения: "2010" -> число, "Нолан" -> строка
-static nlohmann::json parseValue(const std::string& s) {
+// Парсинг значения: "2010" -> int, "8.5" -> double, "Нолан" -> string
+static FieldValue parseValue(const std::string& s) {
     if (!s.empty()) {
-        size_t start = (s[0] == '-') ? 1 : 0;
-        bool numeric = start < s.size();
-        for (size_t i = start; i < s.size(); ++i)
-            if (!std::isdigit(static_cast<unsigned char>(s[i]))) { numeric = false; break; }
-        if (numeric) { try { return nlohmann::json(std::stoi(s)); } catch (...) {} }
-    }
-    return nlohmann::json(s);
-}
+        size_t pos = 0;
+        try {
+            int iv = std::stoi(s, &pos);
+            if (pos == s.size()) return iv;
+        } catch (...) {}
 
-static std::string valueText(const nlohmann::json& v) {
-    return v.is_string() ? v.get<std::string>() : v.dump();
+        std::string d_str = s;
+        std::replace(d_str.begin(), d_str.end(), ',', '.');
+        try {
+            double dv = std::stod(d_str, &pos);
+            if (pos == d_str.size()) return dv;
+        } catch (...) {}
+    }
+    return s;
 }
 
 // Парсинг строки с кавычками: "Christopher Nolan" -> Christopher Nolan
@@ -165,8 +168,9 @@ std::string execute_cli_command(Database& db, const std::string& command_line) {
             if (t.extra.empty()) {
                 res += "  (нет дополнительных полей)\n";
             } else {
-                for (auto it = t.extra.begin(); it != t.extra.end(); ++it)
-                    res += "  " + it.key() + ": " + valueText(it.value()) + "\n";
+                for (const auto& [key, val] : t.extra) {
+                    res += "  " + key + ": " + fieldValueToString(val) + "\n";
+                }
             }
             return res;
         }
@@ -218,7 +222,7 @@ std::string execute_cli_command(Database& db, const std::string& command_line) {
             auto titles = db.getAllTitles();
             int removed = 0;
             for (const auto& t : titles) {
-                if (t.extra.contains(key)) {
+                if (t.extra.count(key)) {
                     db.removeExtraField(t.id, key);
                     ++removed;
                 }
@@ -232,7 +236,7 @@ std::string execute_cli_command(Database& db, const std::string& command_line) {
             
             try {
                 Title t = db.getTitleById(id);
-                if (!t.extra.contains(field)) return "Поле '" + field + "' у записи " + std::to_string(id) + " и так пустое.";
+                if (!t.extra.count(field)) return "Поле '" + field + "' у записи " + std::to_string(id) + " и так пустое.";
                 
                 db.removeExtraField(id, field);
                 return "Поле '" + field + "' успешно сброшено (удалено) у записи [" + std::to_string(id) + "].";
@@ -398,7 +402,7 @@ std::string execute_cli_command(Database& db, const std::string& command_line) {
             for (const auto& t : titles) {
                 res += "[" + std::to_string(t.id) + "] " + t.title;
                 if (auto r = t.extra.find(field); r != t.extra.end()) {
-                    res += " (" + (r->is_string() ? r->get<std::string>() : r->dump()) + ")";
+                    res += " (" + fieldValueToString(r->second) + ")";
                 }
                 res += "\n";
             }

@@ -8,34 +8,21 @@
 // --- Вспомогательные функции ---
 
 // Извлечь значение поля
-static std::optional<nlohmann::json> getFieldValue(const Title& t, const std::string& field) {
-    // 1. Системные поля (не JSON)
-    if (field == "id") return nlohmann::json(t.id);
-    if (field == "title") return nlohmann::json(t.title);
+static std::optional<FieldValue> getFieldValue(const Title& t, const std::string& field) {
+    // 1. Системные поля (не extra)
+    if (field == "id") return FieldValue(t.id);
+    if (field == "title") return FieldValue(t.title);
     if (field == "parent_id") {
-        if (t.parent_id) return nlohmann::json(*t.parent_id);
+        if (t.parent_id) return FieldValue(*t.parent_id);
         return std::nullopt;
     }
     
-    // 2. Пользовательские поля из JSON
-    if (t.extra.contains(field)) {
-        return t.extra[field];
+    // 2. Пользовательские поля из extra
+    auto it = t.extra.find(field);
+    if (it != t.extra.end()) {
+        return it->second;
     }
     return std::nullopt;
-}
-// Попытаться превратить JSON в число
-static std::optional<double> jsonToDouble(const nlohmann::json& j) {
-    if (j.is_number()) return j.get<double>();
-    if (j.is_string()) {
-        try { return std::stod(j.get<std::string>()); } catch (...) {}
-    }
-    return std::nullopt;
-}
-
-// Превратить JSON в строку (для алфавитной сортировки и моды)
-static std::string jsonToString(const nlohmann::json& j) {
-    if (j.is_string()) return j.get<std::string>();
-    return j.dump();
 }
 
 // Оценка одного условия
@@ -44,7 +31,7 @@ static bool evaluateCondition(const Title& t, const Condition& cond) {
     if (!val_opt) return false; // Если поля нет, условие не выполняется
 
     const auto& val = *val_opt;
-    std::string str_val = jsonToString(val);
+    std::string str_val = fieldValueToString(val);
 
     switch (cond.op) {
         case CompareOp::EQ:  return str_val == cond.value;
@@ -54,7 +41,7 @@ static bool evaluateCondition(const Title& t, const Condition& cond) {
         case CompareOp::GE:  
         case CompareOp::LE: {
             // Для операций сравнения нужны числа
-            auto num_val = jsonToDouble(val);
+            auto num_val = fieldValueToDouble(val);
             double target_num;
             try { target_num = std::stod(cond.value); } catch (...) { return false; }
             
@@ -144,14 +131,14 @@ void StatisticsEngine::sort(std::vector<Title>& titles, const std::string& field
         bool is_less = false;
         
         // Если оба числа - сравниваем как числа
-        auto num_a = jsonToDouble(*val_a);
-        auto num_b = jsonToDouble(*val_b);
+        auto num_a = fieldValueToDouble(*val_a);
+        auto num_b = fieldValueToDouble(*val_b);
         
         if (num_a && num_b) {
             is_less = *num_a < *num_b;
         } else {
             // Иначе сравниваем как строки
-            is_less = jsonToString(*val_a) < jsonToString(*val_b);
+            is_less = fieldValueToString(*val_a) < fieldValueToString(*val_b);
         }
 
         return order == SortOrder::ASC ? is_less : !is_less;
@@ -164,7 +151,7 @@ std::optional<double> StatisticsEngine::sum(const std::vector<Title>& titles, co
     for (const auto& t : titles) {
         auto val = getFieldValue(t, field_name);
         if (val) {
-            if (auto num = jsonToDouble(*val)) {
+            if (auto num = fieldValueToDouble(*val)) {
                 total += *num;
                 found = true;
             }
@@ -180,7 +167,7 @@ std::optional<double> StatisticsEngine::average(const std::vector<Title>& titles
     for (const auto& t : titles) {
         auto val = getFieldValue(t, field_name);
         if (val) {
-            if (auto num = jsonToDouble(*val)) {
+            if (auto num = fieldValueToDouble(*val)) {
                 total += *num;
                 count++;
             }
@@ -195,7 +182,7 @@ std::optional<double> StatisticsEngine::median(const std::vector<Title>& titles,
     for (const auto& t : titles) {
         auto val = getFieldValue(t, field_name);
         if (val) {
-            if (auto num = jsonToDouble(*val)) {
+            if (auto num = fieldValueToDouble(*val)) {
                 values.push_back(*num);
             }
         }
@@ -217,7 +204,7 @@ std::optional<std::string> StatisticsEngine::mode(const std::vector<Title>& titl
     for (const auto& t : titles) {
         auto val = getFieldValue(t, field_name);
         if (val) {
-            frequencies[jsonToString(*val)]++;
+            frequencies[fieldValueToString(*val)]++;
         }
     }
 
@@ -239,7 +226,7 @@ std::map<std::string, int> StatisticsEngine::distribution(const std::vector<Titl
     for (const auto& t : titles) {
         auto val = getFieldValue(t, field_name);
         if (val) {
-            dist[jsonToString(*val)]++;
+            dist[fieldValueToString(*val)]++;
         }
     }
     return dist;

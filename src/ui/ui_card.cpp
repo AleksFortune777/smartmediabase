@@ -1,6 +1,7 @@
 #include "ui/ui_card.h"
 #include "ui/ui_state.h"
 #include "core/Models.h"
+#include "ui/ui_utilits.h"
 
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/event.hpp>
@@ -65,77 +66,6 @@ struct CardScreenState {
     bool confirm_delete = false;
 };
 
-std::string trimCopy(const std::string& s) {
-    const auto a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) {
-        return "";
-    }
-    const auto b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
-
-std::string formatDoubleClean(double v) {
-    std::ostringstream oss;
-    oss << v;
-    return oss.str();
-}
-
-std::string formatJsonScalar(const nlohmann::json& val) {
-    if (val.is_string()) {
-        return val.get<std::string>();
-    }
-    if (val.is_number_integer()) {
-        return std::to_string(val.get<int>());
-    }
-    if (val.is_number()) {
-        return formatDoubleClean(val.get<double>());
-    }
-    if (val.is_boolean()) {
-        return val.get<bool>() ? "Да" : "Нет";
-    }
-    if (val.is_null()) {
-        return "(пусто)";
-    }
-    return val.dump();
-}
-
-bool parseStrictInt(const std::string& s, int& out) {
-    const std::string t = trimCopy(s);
-    if (t.empty()) {
-        return false;
-    }
-    try {
-        size_t pos = 0;
-        const int val = std::stoi(t, &pos);
-        if (pos != t.size()) {
-            return false;
-        }
-        out = val;
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-
-bool parseStrictDouble(const std::string& s, double& out) {
-    std::string t = trimCopy(s);
-    if (t.empty()) {
-        return false;
-    }
-    std::replace(t.begin(), t.end(), ',', '.');
-    try {
-        size_t pos = 0;
-        const double val = std::stod(t, &pos);
-        if (pos != t.size()) {
-            return false;
-        }
-        out = val;
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-
 std::string formatParamLabel(const ParamRow& r) {
     const std::string shown = r.has_value ? r.raw_value : "—";
     return r.name + " (" + r.type + "): " + shown;
@@ -187,40 +117,36 @@ void reloadCardData(AppContext& ctx, const std::shared_ptr<CardScreenState>& st)
             ParamRow row;
             row.name = fd.name;
             row.type = fd.type;
-            row.min_val = fd.min;
-            row.max_val = fd.max;
             row.enum_options = fd.options;
 
-            if (st->current.extra.is_object() && st->current.extra.contains(fd.name) &&
-                !st->current.extra[fd.name].is_null()) {
+            auto it = st->current.extra.find(fd.name);
+            if (it != st->current.extra.end()) {
                 row.has_value = true;
-                row.raw_value = formatJsonScalar(st->current.extra[fd.name]);
+                row.raw_value = fieldValueToString(it->second);
             }
             row.label = formatParamLabel(row);
             st->param_rows.push_back(row);
             st->param_labels.push_back(row.label);
         }
 
-        if (st->current.extra.is_object()) {
-            for (auto it = st->current.extra.begin(); it != st->current.extra.end(); ++it) {
-                if (added.count(it.key())) {
-                    continue;
-                }
-                ParamRow row;
-                row.name = it.key();
-                if (it.value().is_number_integer()) {
-                    row.type = "int";
-                } else if (it.value().is_number()) {
-                    row.type = "double";
-                } else {
-                    row.type = "string";
-                }
-                row.has_value = !it.value().is_null();
-                row.raw_value = formatJsonScalar(it.value());
-                row.label = formatParamLabel(row);
-                st->param_rows.push_back(row);
-                st->param_labels.push_back(row.label);
+         for (const auto& [key, val] : st->current.extra) {
+            if (added.count(key)) {
+                continue;
             }
+            ParamRow row;
+            row.name = key;
+            if (std::holds_alternative<int>(val)) {
+                row.type = "int";
+            } else if (std::holds_alternative<double>(val)) {
+                row.type = "double";
+            } else {
+                row.type = "string";
+            }
+            row.has_value = true;
+            row.raw_value = fieldValueToString(val);
+            row.label = formatParamLabel(row);
+            st->param_rows.push_back(row);
+            st->param_labels.push_back(row.label);
         }
 
         if (st->parent) {
@@ -305,57 +231,47 @@ bool commitInlineEdit(AppContext& ctx, const std::shared_ptr<CardScreenState>& s
 
     const auto& row = st->param_rows[static_cast<size_t>(st->selected_param)];
     st->inline_error.clear();
-
-    try {
+    
+            try {
         Title updated = ctx.db().getTitleById(st->title_id);
-        if (!updated.extra.is_object()) {
-            updated.extra = nlohmann::json::object();
-        }
+        std::optional<FieldValue> new_val;
 
         if (row.type == "enum") {
             if (st->inline_choice_idx > 0 &&
                 st->inline_choice_idx < static_cast<int>(st->inline_choices.size())) {
-                updated.extra[row.name] = st->inline_choices[static_cast<size_t>(st->inline_choice_idx)];
-            } else {
-                updated.extra.erase(row.name);
+                new_val = st->inline_choices[static_cast<size_t>(st->inline_choice_idx)];
             }
         } else {
-            const std::string raw = trimCopy(st->inline_text);
-            if (raw.empty()) {
-                updated.extra.erase(row.name);
-            } else if (row.type == "int") {
-                int val = 0;
-                if (!parseStrictInt(raw, val)) {
-                    st->inline_error = "Ожидается целое число.";
-                    return false;
+            const std::string raw = ui::utils::trim(st->inline_text);
+            if (!raw.empty()) {
+                if (row.type == "int") {
+                    int val = 0;
+                    if (!ui::utils::parseStrictInt(raw, val)) {
+                        st->inline_error = "Ожидается целое число.";
+                        return false;
+                    }
+                    new_val = val;
+                } else if (row.type == "double") {
+                    double val = 0.0;
+                    if (!ui::utils::parseStrictDouble(raw, val)) {
+                        st->inline_error = "Ожидается число.";
+                        return false;
+                    }
+                    new_val = val;
+                } else {
+                    new_val = raw;
                 }
-                if (row.min_val && val < static_cast<int>(*row.min_val)) {
-                    st->inline_error = "Значение должно быть >= " + std::to_string(static_cast<int>(*row.min_val));
-                    return false;
-                }
-                if (row.max_val && val > static_cast<int>(*row.max_val)) {
-                    st->inline_error = "Значение должно быть <= " + std::to_string(static_cast<int>(*row.max_val));
-                    return false;
-                }
-                updated.extra[row.name] = val;
-            } else if (row.type == "double") {
-                double val = 0.0;
-                if (!parseStrictDouble(raw, val)) {
-                    st->inline_error = "Ожидается число.";
-                    return false;
-                }
-                if (row.min_val && val < *row.min_val) {
-                    st->inline_error = "Значение должно быть >= " + formatDoubleClean(*row.min_val);
-                    return false;
-                }
-                if (row.max_val && val > *row.max_val) {
-                    st->inline_error = "Значение должно быть <= " + formatDoubleClean(*row.max_val);
-                    return false;
-                }
-                updated.extra[row.name] = val;
-            } else {
-                updated.extra[row.name] = raw;
             }
+        }
+
+        if (new_val) {
+            FieldDef def = ctx.db().getFieldDef(row.name);
+            if (!def.name.empty()) {
+                ctx.db().validateFieldValue(def, *new_val);
+            }
+            updated.extra[row.name] = *new_val;
+        } else {
+            updated.extra.erase(row.name);
         }
 
         ctx.db().updateTitle(updated);

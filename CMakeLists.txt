@@ -24,6 +24,7 @@ find_package(ftxui REQUIRED)
        src/ui/ui_terminal.cpp
        src/ui/ui_card.cpp
        src/ui/ui_forms.cpp
+       src/ui/ui_utilits.h
    )
 
 # Подключаем все библиотеки к проекту

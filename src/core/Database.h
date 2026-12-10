@@ -21,7 +21,8 @@ public:
     bool deleteTitle(int id);
 
     // Поля в JSON
-    bool setExtraField(int id, const std::string& key, const nlohmann::json& value);
+    bool setExtraField(int id, const std::string& key, const FieldValue& value);
+    void validateFieldValue(const FieldDef& field, const FieldValue& value) const;
     bool removeExtraField(int id, const std::string& key);
     std::vector<std::string> getAllExtraKeys();
 

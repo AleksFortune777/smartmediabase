@@ -1,30 +1,59 @@
 #pragma once
-#include <string>
+#include <map>
 #include <optional>
+#include <sstream>
+#include <string>
+#include <variant>
 #include <vector>
-#include <nlohmann/json.hpp>
+
+using FieldValue = std::variant<int, double, std::string>;
+
+// Универсальные хелперы для работы с FieldValue
+inline std::string fieldValueToString(const FieldValue& v) {
+    if (const auto* s = std::get_if<std::string>(&v)) return *s;
+    if (const auto* i = std::get_if<int>(&v)) return std::to_string(*i);
+    if (const auto* d = std::get_if<double>(&v)) {
+        std::ostringstream oss;
+        oss << *d;
+        return oss.str();
+    }
+    return "";
+}
+
+inline std::optional<double> fieldValueToDouble(const FieldValue& v) {
+    if (const auto* d = std::get_if<double>(&v)) return *d;
+    if (const auto* i = std::get_if<int>(&v)) return static_cast<double>(*i);
+    return std::nullopt;
+}
+
 
 struct Title {
-    int id = 0;                                      // идентификатор
-    std::string title;                               // название (единственное обязательное поле)
-    std::optional<int> parent_id;                    // указатель на родительскую запись
-    nlohmann::json extra = nlohmann::json::object(); // пользовательские поля
+    int id = 0;                                  // идентификатор
+    std::string title;                           // название (единственное обязательное поле)
+    std::optional<int> parent_id;                // указатель на родительскую запись
+    std::map<std::string, FieldValue> extra;     // пользовательские поля
 
-    // Удобное чтение полей из JSON(различные getter-ы)
     std::optional<std::string> getString(const std::string& key) const {
         auto it = extra.find(key);
-        if (it != extra.end() && it->is_string()) return it->get<std::string>();
+        if (it != extra.end()) {
+            if (const auto* p = std::get_if<std::string>(&it->second)) return *p;
+        }
         return std::nullopt;
     }
+
     std::optional<int> getInt(const std::string& key) const {
         auto it = extra.find(key);
-        if (it != extra.end() && it->is_number_integer()) return it->get<int>();
+        if (it != extra.end()) {
+            if (const auto* p = std::get_if<int>(&it->second)) return *p;
+        }
         return std::nullopt;
     }
 
     std::optional<double> getDouble(const std::string& key) const {
         auto it = extra.find(key);
-        if (it != extra.end() && it->is_number()) return it->get<double>();
+        if (it != extra.end()) {
+            return fieldValueToDouble(it->second);
+        }
         return std::nullopt;
     }
 };

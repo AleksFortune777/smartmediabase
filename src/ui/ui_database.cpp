@@ -2,6 +2,7 @@
 #include "ui/ui_state.h"
 #include "core/Models.h"
 #include "core/statistics.h"
+#include "ui/ui_utilits.h"
 
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/event.hpp>
@@ -40,13 +41,6 @@ struct DatabaseScreenState {
     SortOrder sort_order = SortOrder::ASC;
     int selected_index = 0;
 };
-
-std::string toLowerAscii(std::string s) {
-    for (char& c : s) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return s;
-}
 
 std::string normalizeSortField(const std::string& field) {
     if (field == "name") {
@@ -103,7 +97,7 @@ bool containsQuery(const Title& t, const std::string& query_lower) {
     if (query_lower.empty()) {
         return true;
     }
-    return toLowerAscii(t.title).find(query_lower) != std::string::npos;
+    return ui::utils::toLowerAscii(t.title).find(query_lower) != std::string::npos;
 }
 
 std::string formatTitleLine(const Title& t, int depth, bool has_children, bool is_collapsed) {
@@ -151,7 +145,7 @@ void rebuildTree(AppContext& ctx, const std::shared_ptr<DatabaseScreenState>& st
         return;
     }
 
-    const std::string query_lower = toLowerAscii(st->search_query);
+    const std::string query_lower = ui::utils::toLowerAscii(st->search_query);
     const bool has_search = !query_lower.empty();
 
     std::map<int, const Title*> by_id;

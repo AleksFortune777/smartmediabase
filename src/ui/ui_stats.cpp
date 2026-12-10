@@ -2,6 +2,7 @@
 #include "ui/ui_state.h"
 #include "core/Models.h"
 #include "core/statistics.h"
+#include "ui/ui_utilits.h"
 
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/event.hpp>
@@ -84,22 +85,6 @@ struct StatsScreenState {
     int dist_idx = 0;
 };
 
-std::string trimCopy(const std::string& s) {
-    const auto a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) return "";
-    const auto b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
-
-std::string formatNum(double v) {
-    if (std::fabs(v - std::round(v)) < 1e-9) {
-        return std::to_string(static_cast<long long>(std::round(v)));
-    }
-    std::ostringstream oss;
-    oss << std::fixed << std::setprecision(2) << v;
-    return oss.str();
-}
-
 std::string opToSymbol(CompareOp op) {
     switch (op) {
         case CompareOp::EQ:  return "==";
@@ -113,7 +98,7 @@ std::string opToSymbol(CompareOp op) {
 }
 
 bool parseCondition(const std::string& raw, Condition& out) {
-    const std::string expr = trimCopy(raw);
+    const std::string expr =  ui::utils::trim(raw);
     if (expr.empty()) return false;
 
     const std::vector<std::pair<std::string, CompareOp>> ops = {
@@ -128,8 +113,8 @@ bool parseCondition(const std::string& raw, Condition& out) {
     for (const auto& [tok, op] : ops) {
         const size_t pos = expr.find(tok);
         if (pos == std::string::npos) continue;
-        const std::string f = trimCopy(expr.substr(0, pos));
-        const std::string v = trimCopy(expr.substr(pos + tok.size()));
+        const std::string f =  ui::utils::trim(expr.substr(0, pos));
+        const std::string v =  ui::utils::trim(expr.substr(pos + tok.size()));
         if (f.empty() || v.empty()) return false;
         out.field_name = f;
         out.op = op;
@@ -174,18 +159,18 @@ void reloadStatsData(AppContext& ctx, const std::shared_ptr<StatsScreenState>& s
         }
 
         for (const auto& t : st->titles) {
-            if (!t.extra.is_object()) continue;
-            for (auto it = t.extra.begin(); it != t.extra.end(); ++it) {
-                if (known.count(it.key())) continue;
-                known.insert(it.key());
+            for (const auto& [key, val] : t.extra) {
+                if (known.count(key)) continue;
+                known.insert(key);
                 FieldDef fd;
-                fd.name = it.key();
-                if (it.value().is_number_integer()) fd.type = "int";
-                else if (it.value().is_number()) fd.type = "double";
+                fd.name = key;
+                if (std::holds_alternative<int>(val)) fd.type = "int";
+                else if (std::holds_alternative<double>(val)) fd.type = "double";
                 else fd.type = "string";
                 st->all_fields.push_back(fd);
             }
         }
+
 
         if (!st->all_fields.empty()) {
             st->field_idx = std::clamp(st->field_idx, 0, static_cast<int>(st->all_fields.size()) - 1);
@@ -244,7 +229,7 @@ Element renderOverview(const std::shared_ptr<StatsScreenState>& st) {
         hbox({
             text("Рейтинг: ") | bold | size(WIDTH, EQUAL, 12),
             text(avg_rating
-                     ? ("среднее " + formatNum(*avg_rating) +
+                     ? ("среднее " + ui::utils::formatDoubleRounded(*avg_rating) +
                         (mode_rating ? (", чаще всего " + *mode_rating) : ""))
                      : std::string("нет данных")) |
                 flex,
@@ -292,15 +277,15 @@ Element renderAnalyze(const std::shared_ptr<StatsScreenState>& st, const Compone
         if (m == "count") return std::to_string(StatisticsEngine::count(filtered));
         if (m == "sum") {
             auto r = StatisticsEngine::sum(filtered, fd.name);
-            return r ? formatNum(*r) : "нет числовых данных";
+            return r ? ui::utils::formatDoubleRounded(*r) : "нет числовых данных";
         }
         if (m == "avg") {
             auto r = StatisticsEngine::average(filtered, fd.name);
-            return r ? formatNum(*r) : "нет числовых данных";
+            return r ? ui::utils::formatDoubleRounded(*r) : "нет числовых данных";
         }
         if (m == "median") {
             auto r = StatisticsEngine::median(filtered, fd.name);
-            return r ? formatNum(*r) : "нет числовых данных";
+            return r ? ui::utils::formatDoubleRounded(*r) : "нет числовых данных";
         }
         if (m == "mode") {
             auto r = StatisticsEngine::mode(filtered, fd.name);
@@ -445,7 +430,7 @@ Element renderDistribution(const std::shared_ptr<StatsScreenState>& st) {
             text(it.label) | size(WIDTH, EQUAL, 16),
             text(" [" + std::string(static_cast<size_t>(fill), '#') +
                  std::string(static_cast<size_t>(bar_w - fill), '.') + "] ") | color(Color::Cyan),
-            text(std::to_string(it.count) + " (" + formatNum(pct) + "%)") | bold,
+            text(std::to_string(it.count) + " (" + ui::utils::formatDoubleRounded(pct) + "%)") | bold,
         }));
     }
 
@@ -469,7 +454,7 @@ Component CreateStatsScreen(AppContext& ctx) {
 
     InputOption cond_opt;
     cond_opt.on_enter = [state] {
-        const std::string raw = trimCopy(state->cond_input_buf);
+        const std::string raw = ui::utils::trim(state->cond_input_buf);
         if (raw.empty()) {
             state->editing_cond = false;
             state->cond_error.clear();

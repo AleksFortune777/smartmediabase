@@ -1,6 +1,7 @@
 #include "ui/ui_forms.h"
 #include "ui/ui_state.h"
 #include "core/Models.h"
+#include "ui/ui_utilits.h"
 
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/event.hpp>
@@ -41,57 +42,10 @@ struct FormScreenState {
     std::string local_error;
 };
 
-std::string trimStr(const std::string& s) {
-    const auto a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) {
-        return "";
-    }
-    const auto b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
-
 std::string formatDoubleClean(double v) {
     std::ostringstream oss;
     oss << v;
     return oss.str();
-}
-
-bool parseStrictInt(const std::string& s, int& out) {
-    const std::string t = trimStr(s);
-    if (t.empty()) {
-        return false;
-    }
-    try {
-        size_t pos = 0;
-        int val = std::stoi(t, &pos);
-        if (pos != t.size()) {
-            return false;
-        }
-        out = val;
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-
-bool parseStrictDouble(const std::string& s, double& out) {
-    std::string t = trimStr(s);
-    if (t.empty()) {
-        return false;
-    }
-    // Поддержим и запятую, и точку при вводе дробных чисел
-    std::replace(t.begin(), t.end(), ',', '.');
-    try {
-        size_t pos = 0;
-        double val = std::stod(t, &pos);
-        if (pos != t.size()) {
-            return false;
-        }
-        out = val;
-        return true;
-    } catch (...) {
-        return false;
-    }
 }
 
 void initFormState(AppContext& ctx, const std::shared_ptr<FormScreenState>& st) {
@@ -138,14 +92,15 @@ void initFormState(AppContext& ctx, const std::shared_ptr<FormScreenState>& st) 
         for (const auto& fd : field_defs) {
             DynamicFieldEntry entry;
             entry.def = fd;
+                        auto it = existing.extra.find(fd.name);
 
             if (fd.type == "enum") {
                 entry.choices.push_back("(не задано)");
                 for (const auto& opt : fd.options) {
                     entry.choices.push_back(opt);
                 }
-                if (st->config.is_edit && existing.extra.contains(fd.name) && existing.extra[fd.name].is_string()) {
-                    const std::string cur = existing.extra[fd.name].get<std::string>();
+                if (st->config.is_edit && it != existing.extra.end()) {
+                    const std::string cur = fieldValueToString(it->second);
                     for (size_t i = 1; i < entry.choices.size(); ++i) {
                         if (entry.choices[i] == cur) {
                             entry.selected_choice = static_cast<int>(i);
@@ -153,20 +108,9 @@ void initFormState(AppContext& ctx, const std::shared_ptr<FormScreenState>& st) 
                         }
                     }
                 }
-            } else if (st->config.is_edit && existing.extra.contains(fd.name)) {
-                const auto& val = existing.extra[fd.name];
-                if (val.is_string()) {
-                    entry.text_value = val.get<std::string>();
-                } else if (val.is_number_integer()) {
-                    entry.text_value = std::to_string(val.get<int>());
-                } else if (val.is_number()) {
-                    entry.text_value = formatDoubleClean(val.get<double>());
-                } else {
-                    entry.text_value = val.dump();
-                }
+            } else if (st->config.is_edit && it != existing.extra.end()) {
+                entry.text_value = fieldValueToString(it->second);
             }
-
-            st->fields.push_back(std::move(entry));
         }
     } catch (const std::exception& e) {
         st->local_error = std::string("Ошибка загрузки реестра полей: ") + e.what();
@@ -176,72 +120,59 @@ void initFormState(AppContext& ctx, const std::shared_ptr<FormScreenState>& st) 
 bool saveForm(AppContext& ctx, const std::shared_ptr<FormScreenState>& st) {
     st->local_error.clear();
 
-    const std::string clean_title = trimStr(st->title_input);
+        const std::string clean_title = ui::utils::trim(st->title_input);
     if (clean_title.empty()) {
         st->local_error = "Название не может быть пустым.";
         return false;
     }
 
-    nlohmann::json new_extra = nlohmann::json::object();
-
-    // Валидируем и собираем значения динамических полей
-    for (const auto& f : st->fields) {
-        if (f.def.type == "enum") {
-            if (f.selected_choice > 0 && f.selected_choice < static_cast<int>(f.choices.size())) {
-                new_extra[f.def.name] = f.choices[static_cast<size_t>(f.selected_choice)];
-            }
-            continue;
-        }
-
-        const std::string raw = trimStr(f.text_value);
-        if (raw.empty()) {
-            continue; // пустое поле не записываем (или удаляем при редактировании)
-        }
-
-        if (f.def.type == "int") {
-            int val = 0;
-            if (!parseStrictInt(raw, val)) {
-                st->local_error = "Поле '" + f.def.name + "' должно быть целым числом.";
-                return false;
-            }
-            if (f.def.min && val < static_cast<int>(*f.def.min)) {
-                st->local_error = "Поле '" + f.def.name + "' должно быть >= " +
-                                  std::to_string(static_cast<int>(*f.def.min));
-                return false;
-            }
-            if (f.def.max && val > static_cast<int>(*f.def.max)) {
-                st->local_error = "Поле '" + f.def.name + "' должно быть <= " +
-                                  std::to_string(static_cast<int>(*f.def.max));
-                return false;
-            }
-            new_extra[f.def.name] = val;
-        } else if (f.def.type == "double") {
-            double val = 0.0;
-            if (!parseStrictDouble(raw, val)) {
-                st->local_error = "Поле '" + f.def.name + "' должно быть числом.";
-                return false;
-            }
-            if (f.def.min && val < *f.def.min) {
-                st->local_error = "Поле '" + f.def.name + "' должно быть >= " + formatDoubleClean(*f.def.min);
-                return false;
-            }
-            if (f.def.max && val > *f.def.max) {
-                st->local_error = "Поле '" + f.def.name + "' должно быть <= " + formatDoubleClean(*f.def.max);
-                return false;
-            }
-            new_extra[f.def.name] = val;
-        } else {
-            new_extra[f.def.name] = raw;
-        }
-    }
-
-    std::optional<int> selected_parent = std::nullopt;
-    if (st->selected_parent_idx > 0 &&
-        st->selected_parent_idx < static_cast<int>(st->parent_options.size())) {
-        selected_parent = st->parent_options[static_cast<size_t>(st->selected_parent_idx)].id;
-    }
-
     try {
+        std::map<std::string, FieldValue> new_extra;
+
+        for (const auto& f : st->fields) {
+            if (f.def.type == "enum") {
+                if (f.selected_choice > 0 && f.selected_choice < static_cast<int>(f.choices.size())) {
+                    FieldValue val = f.choices[static_cast<size_t>(f.selected_choice)];
+                    ctx.db().validateFieldValue(f.def, val);
+                    new_extra[f.def.name] = std::move(val);
+                }
+                continue;
+            }
+
+            const std::string raw = ui::utils::trim(f.text_value);
+            if (raw.empty()) {
+                continue;
+            }
+
+            FieldValue parsed_val;
+            if (f.def.type == "int") {
+                int val = 0;
+                if (!ui::utils::parseStrictInt(raw, val)) {
+                    st->local_error = "Поле '" + f.def.name + "' должно быть целым числом.";
+                    return false;
+                }
+                parsed_val = val;
+            } else if (f.def.type == "double") {
+                double val = 0.0;
+                if (!ui::utils::parseStrictDouble(raw, val)) {
+                    st->local_error = "Поле '" + f.def.name + "' должно быть числом.";
+                    return false;
+                }
+                parsed_val = val;
+            } else {
+                parsed_val = raw;
+            }
+
+            ctx.db().validateFieldValue(f.def, parsed_val);
+            new_extra[f.def.name] = std::move(parsed_val);
+        }
+
+        std::optional<int> selected_parent = std::nullopt;
+        if (st->selected_parent_idx > 0 &&
+            st->selected_parent_idx < static_cast<int>(st->parent_options.size())) {
+            selected_parent = st->parent_options[static_cast<size_t>(st->selected_parent_idx)].id;
+        }
+
         if (!st->config.is_edit) {
             Title t;
             t.title = clean_title;
@@ -254,11 +185,10 @@ bool saveForm(AppContext& ctx, const std::shared_ptr<FormScreenState>& st) {
             t.title = clean_title;
             t.parent_id = selected_parent;
 
-            // Сохраняем незарегистрированные ключи, если они были добавлены через CLI,
-            // а зарегистрированные обновляем/удаляем согласно форме
             for (const auto& f : st->fields) {
-                if (new_extra.contains(f.def.name)) {
-                    t.extra[f.def.name] = new_extra[f.def.name];
+                auto it = new_extra.find(f.def.name);
+                if (it != new_extra.end()) {
+                    t.extra[f.def.name] = it->second;
                 } else {
                     t.extra.erase(f.def.name);
                 }
@@ -275,7 +205,7 @@ bool saveForm(AppContext& ctx, const std::shared_ptr<FormScreenState>& st) {
     }
 }
 
-} // namespace
+}
 
 Component CreateFormScreen(AppContext& ctx, const FormConfig& config) {
     auto state = std::make_shared<FormScreenState>();

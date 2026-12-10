@@ -1,6 +1,7 @@
 #include "ui/ui_terminal.h"
 #include "ui/ui_state.h"
 #include "cli/cli_commands.h"
+#include "ui/ui_utilits.h"
 
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/event.hpp>
@@ -32,15 +33,6 @@ struct TerminalState {
     int focus_part = 0;     // 0 = поле ввода, 1 = область вывода
 };
 
-std::string trimCopy(const std::string& s) {
-    const auto a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) {
-        return "";
-    }
-    const auto b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
-
 bool looksLikeError(const std::string& text) {
     if (text.empty()) {
         return false;
@@ -63,7 +55,7 @@ std::vector<std::string> splitLines(const std::string& text) {
 }
 
 void runCommand(AppContext& ctx, const std::shared_ptr<TerminalState>& st) {
-    const std::string cmd = trimCopy(st->input);
+    const std::string cmd = ui::utils::trim(st->input);
     st->input.clear();
     st->cmd_history_pos = -1;
 
