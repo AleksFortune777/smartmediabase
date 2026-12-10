@@ -28,7 +28,7 @@ sudo apt install build-essential cmake git libsqlite3-dev nlohmann-json3-dev lib
 ```
 > **Примечание:** В некоторых версиях дистрибутивов пакет `libftxui-dev` может отсутствовать в стандартных репозиториях. В этом случае клонируйте библиотеку с GitHub (репозиторий `ArthurSonzogni/FTXUI`) с помощью `git clone` и установите её вручную:
 > ```bash
-> git clone [https://github.com/ArthurSonzogni/FTXUI.git](https://github.com/ArthurSonzogni/FTXUI.git)
+> git clone https://github.com/ArthurSonzogni/FTXUI.git
 > cmake -S FTXUI -B FTXUI/build -DCMAKE_BUILD_TYPE=Release -DFTXUI_BUILD_EXAMPLES=OFF -DFTXUI_BUILD_TESTS=OFF
 > cmake --build FTXUI/build -j
 > sudo cmake --install FTXUI/build
@@ -40,7 +40,7 @@ sudo apt install build-essential cmake git libsqlite3-dev nlohmann-json3-dev lib
 
 Клонируйте репозиторий и перейдите в директорию проекта:
 ```bash
-git clone <URL_вашего_репозитория>
+git clone https://github.com/AleksFortune777/smartmediabase
 cd Smartmediabase
 ```
 

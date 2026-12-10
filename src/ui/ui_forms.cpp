@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,12 +40,6 @@ struct FormScreenState {
     std::vector<DynamicFieldEntry> fields;
     std::string local_error;
 };
-
-std::string formatDoubleClean(double v) {
-    std::ostringstream oss;
-    oss << v;
-    return oss.str();
-}
 
 void initFormState(AppContext& ctx, const std::shared_ptr<FormScreenState>& st) {
     st->parent_options.clear();
@@ -111,6 +104,8 @@ void initFormState(AppContext& ctx, const std::shared_ptr<FormScreenState>& st) 
             } else if (st->config.is_edit && it != existing.extra.end()) {
                 entry.text_value = fieldValueToString(it->second);
             }
+
+            st->fields.push_back(std::move(entry));
         }
     } catch (const std::exception& e) {
         st->local_error = std::string("Ошибка загрузки реестра полей: ") + e.what();
@@ -295,11 +290,11 @@ Component CreateFormScreen(AppContext& ctx, const FormConfig& config) {
             if (f.def.min || f.def.max) {
                 placeholder += " [";
                 if (f.def.min) {
-                    placeholder += formatDoubleClean(*f.def.min);
+                    placeholder += ui::utils::formatDoubleClean(*f.def.min);
                 }
                 placeholder += "..";
                 if (f.def.max) {
-                    placeholder += formatDoubleClean(*f.def.max);
+                    placeholder += ui::utils::formatDoubleClean(*f.def.max);
                 }
                 placeholder += "]";
             }

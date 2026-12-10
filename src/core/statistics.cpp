@@ -1,8 +1,6 @@
 #include "statistics.h"
 #include <algorithm>
-#include <numeric>
 #include <map>
-#include <cmath>
 #include <set>
 
 // --- Вспомогательные функции ---

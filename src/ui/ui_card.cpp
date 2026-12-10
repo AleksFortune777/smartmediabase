@@ -11,7 +11,6 @@
 #include <memory>
 #include <optional>
 #include <set>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,8 +22,6 @@ namespace {
 struct ParamRow {
     std::string name;
     std::string type = "string";
-    std::optional<double> min_val;
-    std::optional<double> max_val;
     std::vector<std::string> enum_options;
     bool has_value = false;
     std::string raw_value;

@@ -1,7 +1,7 @@
 #include "cli/cli_commands.h"
 #include "core/statistics.h"
+#include "ui/ui_utilits.h"
 #include <sstream>
-#include <iomanip>
 #include <string>
 #include <vector>
 #include <map>
@@ -9,19 +9,6 @@
 #include <cctype>
 #include <algorithm>
 #include <set>
-
-static std::string format_double(double val) {
-    std::ostringstream out;
-    out << val;
-    return out.str();
-}
-
-static std::string trim(const std::string& s) {
-    size_t a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) return "";
-    size_t b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
 
 // Парсинг значения: "2010" -> int, "8.5" -> double, "Нолан" -> string
 static FieldValue parseValue(const std::string& s) {
@@ -105,10 +92,25 @@ std::string execute_cli_command(Database& db, const std::string& command_line) {
             // Парсим field=value
             for (size_t i = 1; i < args.size(); ++i) {
                 size_t eq = args[i].find('=');
-                if (eq == std::string::npos) continue;
+                if (eq == std::string::npos) {
+                    return "Ошибка: неверный формат аргумента '" + args[i] + "'. Ожидается поле=значение.";
+                }
+
                 std::string key = args[i].substr(0, eq);
-                std::string val = args[i].substr(eq + 1);
-                t.extra[key] = parseValue(val);
+                std::string raw_val = args[i].substr(eq + 1);
+                FieldValue val = parseValue(raw_val);
+
+                FieldDef fd = db.getFieldDef(key);
+                if (fd.name.empty()) {
+                    return "Ошибка: поле '" + key + "' не зарегистрировано. Сначала создайте его: new " + key;
+                }
+
+                if (fd.type == "double" && std::holds_alternative<int>(val)) {
+                    val = static_cast<double>(std::get<int>(val));
+                }
+
+                db.validateFieldValue(fd, val);
+                t.extra[key] = std::move(val);
             }
             
             int id = db.addTitle(t);
@@ -118,7 +120,7 @@ std::string execute_cli_command(Database& db, const std::string& command_line) {
         if (cmd == "set") {
             int id; std::string field;
             if (!(iss >> id >> field)) return "Использование: set <id> <поле> <значение>";
-            std::string rest; std::getline(iss, rest); rest = trim(rest);
+            std::string rest; std::getline(iss, rest); rest = ui::utils::trim(rest);
             if (rest.empty()) return "Ошибка: укажите значение.";
             
             Title t = db.getTitleById(id);
@@ -145,7 +147,7 @@ std::string execute_cli_command(Database& db, const std::string& command_line) {
             iss >> std::ws;
             std::string name;
             std::getline(iss, name);
-            name = trim(name);
+            name = ui::utils::trim(name);
             if (name.empty()) return "Использование: get_id <название>";
             
             auto titles = db.getAllTitles();
@@ -363,15 +365,15 @@ std::string execute_cli_command(Database& db, const std::string& command_line) {
             
             if (cmd == "sum") { 
                 auto res = StatisticsEngine::sum(filtered, field); 
-                return res ? "Сумма: " + format_double(*res) : "Нет числовых данных."; 
+                return res ? "Сумма: " + ui::utils::formatDoubleClean(*res) : "Нет числовых данных."; 
             }
             if (cmd == "avg") { 
                 auto res = StatisticsEngine::average(filtered, field); 
-                return res ? "Среднее: " + format_double(*res) : "Нет числовых данных."; 
+                return res ? "Среднее: " + ui::utils::formatDoubleClean(*res) : "Нет числовых данных."; 
             }
             if (cmd == "median") { 
                 auto res = StatisticsEngine::median(filtered, field); 
-                return res ? "Медиана: " + format_double(*res) : "Нет числовых данных."; 
+                return res ? "Медиана: " + ui::utils::formatDoubleClean(*res) : "Нет числовых данных."; 
             }
             if (cmd == "mode") { auto res = StatisticsEngine::mode(filtered, field); return res ? "Мода: " + *res : "Нет данных."; }
             if (cmd == "dist") { 
