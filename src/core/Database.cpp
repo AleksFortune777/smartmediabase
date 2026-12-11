@@ -320,6 +320,9 @@ std::vector<std::string> Database::getAllExtraKeys() {
 
 void Database::createField(const FieldDef& field) {
     if (field.name.empty()) throw std::runtime_error("Имя поля не может быть пустым");
+    if (field.name == "id" || field.name == "title" || field.name == "parent_id" || field.name == "parent") {
+        throw std::runtime_error("Имя '" + field.name + "' зарезервировано системой");
+    }
     if (field.type.empty()) throw std::runtime_error("Тип поля не может быть пустым");
 
     const char* sql = "INSERT OR REPLACE INTO fields (name, type, min, max, options) VALUES (?, ?, ?, ?, ?);";

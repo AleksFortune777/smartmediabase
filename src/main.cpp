@@ -62,12 +62,13 @@ int main(int argc, char* argv[]) {
 #endif
 
     try {
-        // 1. Определяем папку для баз данных: на уровень выше от исполняемого файла
+        // 1. Определяем папку для баз данных: Smartmediabase/users_library
         fs::path exe_path = (argc > 0 && argv[0] != nullptr)
             ? fs::weakly_canonical(fs::absolute(argv[0]))
             : fs::current_path();
         fs::path exe_dir = exe_path.parent_path();
-        fs::path db_dir = exe_dir.has_parent_path() ? exe_dir.parent_path() : exe_dir;
+        fs::path project_dir = exe_dir.has_parent_path() ? exe_dir.parent_path() : exe_dir;
+        fs::path db_dir = project_dir / "users_library";
 
         // Создаем директорию, если её вдруг нет
         fs::create_directories(db_dir);
